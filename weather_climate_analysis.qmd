@@ -1,0 +1,638 @@
+---
+title: "Weather and Climate Data Analysis in R"
+author: "Mohamed Farah Mohamed"
+date: "December 2025"
+format:
+  pdf:
+    toc: true
+    geometry: margin=1in
+    fontsize: 11pt
+    fig-width: 6
+    fig-height: 4
+    fig-pos: "H"
+execute:
+  warning: false
+  message: false
+---
+
+## Introduction
+
+```{r eval=TRUE, echo=FALSE, warning=FALSE}
+library(climate)# load climate and weather data
+library(tidyverse)# load tidyverse for wrangling data and visulizations and joining
+library(lubridate)   # working with dates (year(), month())
+
+```
+
+**In this Project I am going to explore relationships between weather and climate variables using datasets from climate R package. I examine how surface temperature relates to dew point and humidity, how local temperatures compares to atmospheric CO2 over time and how temperature varies across seasons and atmospheric heights and I also analyze how seasonal variability differs across key weather variables—temperature, dew point, and wind speed also whether temperature can be modelled using other atmospheric variables. I picked this project also because I think i am able to apply data wrangling, vizualization and modeling techniques to real environmental data that i like always.**
+
+**Here are my Research questions that I would like to learn from the climate package.**
+
+**1)How does air temperature change with height in the atmosphere, according to a vertical sounding profile?**
+
+**2)what is the relationship between daily mean surface temperature and dew point, and how does this relationship vary by season?**
+
+**3)How do daily mean temperatures in 2025 compare to monthly atmospheric CO2 concentartions when joined by year and month at Mauna Loa?**
+
+**4)How does seasonal variability differ across Key weather variables that is temperature,dew point and wind speed?**
+
+**5)Can we predict temperature using dew point , humidity and station differences ?**
+
+**6)What do summary statistics reveal about the overall distribution of daily mean temperature?**
+
+**Overall, I find that temperature is strongly related to humidity at the surface, decreases predictably with height in the atmosphere and varies much more by season than by short-term changes in atmospheric CO2**
+
+## Data
+
+**In this project , I use three datasets from the climate R package:**
+
+```{r}
+# Load station metadata (categorical + location data)
+data("imgw_meteo_stations", package = "climate")
+
+# Load meteorological abbreviations table from climate package
+data("imgw_meteo_abbrev", package = "climate")
+# data(): loads built-in datasets from installed packages
+
+```
+
+a\) **meteo_noaa_hourly**-hourly weather data from NOAA.this come from U.S National Oceanic and Atmospheric Administration.
+
+NOAA collects hourly surface observations using automated weather stations to support weather forecasting and climate monitoring.
+
+In this hourly weather dataset, each row represents one hourly meteorological observation at a specific NOAA station .
+
+The variables include:
+
+Air Temperature at 2m (t2m),
+
+Dew point at 2m (dpt2m),
+
+wind direction (wd),
+
+wind speed (ws),
+
+date, year,month,day,
+
+location such as longitude,latitide
+
+```{r}
+
+# downloading hourly meteorolgical data for 2025  for London Heathrow station.
+# Download hourly meteorological data for 2025 from a NOAA station london heathrow
+weather_2025 <- meteo_noaa_hourly(
+  station = "037720-99999", 
+  year = 2025
+)
+
+# meteo_noaa_hourly(): retrieves hourly surface observations from NOAA ISH
+
+names(weather_2025)# display variable names
+glimpse(weather_2025)#know data types and structure
+
+```
+
+b\) **meteo_noaa_co2**- monthly Co2 data from NOAA(Mauna Loa Observatory).This comes from the NOAA Mauna Loa Observatory, the world's Longest -running CO2 measurement site.
+
+Mauna Loa collects montly Co2 concentrations using precise infrared gas analyzers to measure long term atmospheric trends.
+
+Each row represents one month of atmospheric CO2 concentration at the Mauna Loa Observatory. The variable inside are
+
+yy -year of observation,
+
+mm-month of observation,
+
+c02_avg- which is the monthly co2 concentartion.
+
+co2_interpo- (c02 values with missing months filled in),trend,date.
+
+C02 )seas,ndays,st_dev_days
+
+```{r}
+# Load CO2 dataset
+co2_data <- meteo_noaa_co2()
+
+# Show variable names
+names(co2_data)  
+
+
+# Preview the first rows
+head(co2_data)
+glimpse(co2_data)
+
+# Create a proper date column for  plotting
+co2_data <- co2_data %>%
+  mutate(date = as.Date(paste(yy, mm, "01", sep = "-")))
+
+```
+
+c\) **Profile_demo/Atmospheric sounding profile**-atmospheric sounding profile data that comes from the University of Wyoming radiosonde sounding archive.
+
+Sounding data are collected by weather balloons/radiosondes that measure temperature,dew point,pressure,windspeed,humidty at different heights in the atmosphere.
+
+Each row in the profile sounding demo dataset represents measurements taken at one vertical level in the atmosphere or one altitude level in the atmosphere.
+
+The variables are
+
+PRES=Atmospheric pressure at that level.
+
+HGHT-Height/altitude above the sea level.
+
+TEMP -Air temperature at that level.
+
+DWPT-dew point Temperature
+
+RELH-relative humidity
+
+MIXR-mass of water vapor vapor per mass of dry air.
+
+DRCT-wind direction.
+
+SKNT-wind speed.ß
+
+```{r}
+#  Load the atmospheric sounding profile data
+data("profile_demo", package = "climate")
+str(profile_demo)
+#  Extract the main profile dataset
+profile <- profile_demo[[1]]
+# Display variable names
+names(profile)
+glimpse(profile)
+
+```
+
+## Data wrangling
+
+-   **This section describes all the steps that I took to prepare three datasets for EDA.**
+
+    1)**The raw weather_2025 datset** i created above contains hourly meteorological observations but I only need daily averages of temperature, dew point, wind and pressure.
+
+    ```{r}
+    #Wrangling the hourly  weather daatset.
+
+    #I Selected date,temperature,dewpoint,windspeed,winddirection,seapresuure and visibilty  variables needed for daily summaries
+
+    weather_clean <- weather_2025 %>%
+      select(
+        date,       # timestamp of hourly observation
+        t2m,        # temperature at 2m (°C)
+        dpt2m,      # dew point (°C)
+        ws,         # wind speed (m/s)
+        wd,         # wind direction (d
+        slp,        # sea-level pressure (hPa)
+        visibility  # visibility (m)
+      )
+
+    #  Ensuring date column is in Date format
+
+    weather_clean <- weather_clean %>%
+      mutate(date = as.Date(date)) # Source: R Core Team, as.Date documentation
+    # https://stat.ethz.ch/R-manual/R-devel/library/base/html/as.Date.html
+    # converts date strings into proper Date objects/class.
+
+    # creating daily weather averages  for each variable from the houlry weather observations
+    weather_daily <- weather_clean %>%
+      group_by(date) %>%              # group all hourly observations that occur on the same calendar day
+      summarize(
+        mean_temp = mean(t2m, na.rm = TRUE),#avearge daily air temperature
+        mean_dew  = mean(dpt2m, na.rm = TRUE),#average daily dew point temperature
+        mean_ws   = mean(ws, na.rm = TRUE),#average daily wind speed
+        mean_slp  = mean(slp, na.rm = TRUE),
+        .groups = "drop"
+      )
+    # summarize(): creates daily averages needed for visualizations and modeling.
+    # Add discrete and categorical time variables
+    weather_daily <- weather_daily %>%
+      mutate(
+        year = year(date),        # extract year
+        month = month(date),      # extract month (discrete numeric)
+        season = case_when(       # create categorical season variable
+          month %in% c(12, 1, 2) ~ "Winter",
+          month %in% c(3, 4, 5)  ~ "Spring",
+          month %in% c(6, 7, 8)  ~ "Summer",
+          TRUE                   ~ "Fall"
+        )
+      ) # i only have 3 seasons that is spring, summer and winter 
+    ```
+
+```{r}
+# Pivot multiple daily weather variables to analyze variability
+weather_variability_long <- weather_daily %>%
+  select(season, mean_temp, mean_dew, mean_ws) %>%   # key continuous vars
+  pivot_longer(
+    cols = c(mean_temp, mean_dew, mean_ws),
+    names_to = "variable",
+    values_to = "value"
+  )
+# pivot_longer(): prepares multiple variables for variability comparison
+
+```
+
+2)**The CO2 dataset**
+
+```{r}
+
+# I Kept only variables needed for analysis and joining
+co2_clean <- co2_data %>%
+  select(
+    date,
+    year = yy,
+    month = mm,
+    co2_avg,
+    co2_interp,
+    co2_seas
+  )
+
+
+# Join daily weather data with monthly CO2 using year and month
+weather_co2_joined <- left_join(
+  weather_daily,
+  co2_clean,
+  by = c("year", "month")
+)
+
+# left_join(): attaches CO2 values to each daily observation
+
+
+```
+
+3)**The sounding dataset (profile_demo) is a list of two data frames.** The first element contains vertical measuremenst. So I extracted the main profile, Selected key variables, rename columns and removed missing values.
+
+```{r}
+
+# Select key variables for vertical temperature analysis
+profile_clean <- profile %>%
+  select(
+    pressure = PRES,
+    height   = HGHT,
+    temp     = TEMP,
+    dewpoint = DWPT
+  ) %>%
+  filter(!is.na(temp), !is.na(height))
+# filter(): removes missing values
+
+```
+
+4)To get the minimum,median and maximum temperature .i did some pivoting on the weather_daily.
+
+```{r}
+# Create summary stats across the year
+temp_stats <- weather_daily %>%
+  summarize(
+    min_temp    = min(mean_temp, na.rm = TRUE),
+    median_temp = median(mean_temp, na.rm = TRUE),
+    max_temp    = max(mean_temp, na.rm = TRUE)
+  )
+
+
+# Pivot the statistics from wide to long format
+
+temp_stats_long <- temp_stats %>%
+  pivot_longer(
+    cols = 1:3,           # pivot all three statistics
+    names_to = "statistic",        # name of the new category column
+    values_to = "value"            # temperature value
+  )
+
+
+```
+
+```{r}
+# Frequency table of observations by season (categorical + percent)
+season_freq <- weather_daily %>%
+  count(season) %>%                         # count(): frequency table
+  mutate(percent = n / sum(n) * 100)        # mutate(): percent of total days
+
+season_freq
+
+
+```
+
+## Data analysis
+
+Summary stats
+
+```{r}
+weather_daily %>%
+  summarize(
+    mean_temp_avg = mean(mean_temp, na.rm = TRUE),
+    mean_temp_sd  = sd(mean_temp, na.rm = TRUE),
+    min_temp      = min(mean_temp, na.rm = TRUE),
+    median_temp   = median(mean_temp, na.rm = TRUE),
+    max_temp      = max(mean_temp, na.rm = TRUE)
+  )
+
+```
+
+### Chart 1: Temperature vs Dew point using a scatter plot
+
+```{r}
+ggplot(weather_daily, aes(x = mean_dew, y = mean_temp, color = season)) +
+  geom_point(alpha = 0.45) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(
+    title = "Daily Mean Temperature vs Dew Point (2025)",
+    x = "Daily Mean Dew Point (°C)",
+    y = "Daily Mean Temperature (°C)",
+    color = "Season"
+  ) +
+  theme_minimal()
+#save chart 1 
+ggsave(
+  "temp_vs_dew_by_season_2025.jpg",
+  width = 20,
+  height = 20,
+  units = "cm"
+)
+
+
+
+
+```
+
+**Overall, there is a strong positive relationship between dew point and temperature across all seasons. As dew point increases, daily mean temperature also increases, indicating that warmer days tend to be more humid. Summer shows the highest temperatures and highest dew points, reflecting warmer air’s greater capacity to hold moisture. Spring exhibits wider variability, with temperatures spanning cool to warm conditions as seasons transition. Winter remains lowest in both temperature and dew point, consistent with colder, drier atmospheric conditions.**
+
+### Chart 2: Box plot of daily mean temperature by season
+
+```{r}
+ggplot(weather_daily, aes(x = season, y = mean_temp, fill = season)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(
+    title = "Distribution of Daily Mean Temperature by Season (2025)",
+    subtitle = "London Heathrow NOAA weather station",
+    x = "Season",
+    y = "Daily Mean Temperature (°C)",
+    fill = "Season"
+  ) +
+  theme_minimal()
+
+ggsave(
+  "temperature_by_season_london_heathrow.jpg",
+  width = 20,
+  height = 20,
+  units = "cm"
+)
+
+
+
+
+```
+
+**Seasonal temperature differences are clearly visible at the London Heathrow station. Summer has the highest median temperatures, while winter shows the lowest values.**
+
+### Chart 3: Atmospheric Temperature Profile
+
+```{r}
+ggplot(profile_clean, aes(x = temp, y = height)) +
+  geom_line(linewidth = 1) +
+  labs(
+    title = "Temperature Change with Height in the Atmosphere",
+    x = "Temperature (°C)",
+    y = "Height (m)"
+  ) +
+  theme_minimal()
+
+
+#save 
+ggsave(
+  "atmospheric_temperature_profile.jpg",
+  width = 20,
+  height = 20,
+  units = "cm"
+)
+
+
+```
+
+**Temperature decreases with increasing height, illustrating the typical atmospheric lapse rate in the lower troposphere.**
+
+### Chart 4:CO₂ Distribution Plot
+
+```{r}
+ggplot(co2_clean, aes(x = co2_avg)) +
+  geom_histogram(aes(y = after_stat(density)),
+                 bins = 30,
+                 fill = "#74c476",
+                 color = "black",
+                 alpha = 0.7) +
+  geom_density(color = "#006d2c", linewidth = 1) +
+  labs(
+    title = "Distribution of Monthly CO2 Concentrations \n at Mauna Loa",
+    x = "CO2 Concentration (ppm)",
+    y = "Density"
+  ) +
+  theme_minimal()
+
+
+
+
+
+ggsave(
+  "co2_distribution_mauna_loa.jpg",
+  width = 20,
+  height = 20,
+  units = "cm"
+)
+
+```
+
+**The CO₂ distribution is right-skewed, as shown by the long tail toward higher values, indicating increasing CO₂ concentrations in recent years**
+
+### Chart 5:Temperature vs CO₂ (Joined Data)
+
+```{r}
+ggplot(weather_co2_joined, aes(x = co2_avg, y = mean_temp, color = season)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method = "lm", se = FALSE) +
+  facet_wrap(~ season) +
+  labs(
+    title = "Daily Mean Temperature vs Monthly CO2 by Season (2025)",
+    x = "Monthly CO2 Concentration (ppm)",
+    y = "Daily Mean Temperature (°C)",
+    color = "Season"
+  ) +
+  theme_minimal()
+
+ggsave(
+  "temperature_vs_co2_by_season.jpg",
+  width = 20,
+  height = 20,
+  units = "cm"
+)
+
+```
+
+**Daily mean temperature shows a weak relationship with monthly CO₂ when analyzed by season. In winter, plant activity is minimal, so CO₂ accumulates while temperatures remain low and show no clear relationship. In spring, CO₂ reaches its seasonal peak before plants fully absorb it, and temperature rises with increasing sunlight, producing a slight positive trend. In summer, active plant growth and photosynthesis remove CO₂ from the atmosphere, leading to high temperatures across a wide CO₂ range and a nearly horizontal regression line. Overall, daily temperature is driven by weather and solar radiation, while seasonal CO₂ changes are strongly influenced by plant activity.**
+
+**chart 6:density plot for joined weather and c02 data**
+
+```{r}
+ggplot(weather_co2_joined, aes(x = mean_temp, fill = season)) +
+  geom_density(alpha = 0.6) +
+  facet_wrap(~ season, scales = "free_y") +
+  labs(
+    title = "Distribution of Daily Mean Temperature by Season \n (Months with CO2 Data)",
+    x = "Daily Mean Temperature (°C)",
+    y = "Density",
+    fill = "Season"
+  ) +
+  theme_minimal()
+#
+
+```
+
+**chart 7:**
+
+```{r}
+ggplot(weather_variability_long,
+       aes(x = value, y = season, color = variable)) +
+  geom_point(alpha = 0.35, position = position_jitter(height = 0.2)) +
+  facet_wrap(~ variable, scales = "free_x") +
+  labs(
+    title = "Seasonal Variability of Daily Weather Conditions (2025)",
+    x = "Daily Value",
+    y = "Season",
+    color = "Variable"
+  ) +
+  theme_minimal()
+
+```
+
+**chart 8:weather_variables by season using a violin plot**
+
+```{r}
+# Ensure seasons are ordered and labeled clearly
+weather_variability_long <- weather_variability_long %>%
+  mutate(
+    season = factor(
+      season,
+      levels = c("Spring", "Summer", "Winter")
+    )
+  )
+
+ggplot(weather_variability_long,
+       aes(x = season, y = value, fill = season)) +
+  geom_violin(alpha = 0.7, trim = FALSE) +
+  facet_wrap(
+    ~ variable,
+    scales = "free_y",
+    labeller = as_labeller(c(
+      mean_temp = "Mean\nTemperature (°C)",
+      mean_dew  = "Mean\nDew Point (°C)",
+      mean_ws   = "Mean\nWind Speed (m/s)"
+    ))
+  ) +
+  labs(
+    title = "Seasonal Variability of Daily Weather Conditions",
+    subtitle = "Daily averages for 2025 from a NOAA surface station",
+    x = "Season",
+    y = "Value",
+    fill = "Season",
+    caption = "Source: NOAA ISH · climate R package"
+  ) +
+  theme_minimal()
+
+ggsave(
+  "seasonal_weather_variability_violin.jpg",
+  width = 20,
+  height = 20,
+  units = "cm"
+)
+
+
+
+```
+
+**Temperature shows the greatest variability in spring, spanning roughly from 0 °C to above 20 °C, while summer temperatures are higher but more tightly clustered, and winter temperatures remain lower overall. #Dew point exhibits its widest range in spring, extending from below freezing to around 19 °C, whereas summer dew points are more constrained and winter values remain mostly below 14 °C. #Wind speed shows similar variability in spring and summer, with slightly greater spread during winter, indicating more variable wind conditions in colder months.**
+
+**Modeling:Predicting temperature from dew point and wind speed**
+
+```{r}
+
+# Model 1: Predict daily mean temperature using dew point and wind speed
+model1 <- lm(mean_temp ~ mean_dew + mean_ws, data = weather_daily)
+# lm(): fits a linear regression model
+
+summary(model1)  # displays coefficients, R², and p-values
+
+
+```
+
+**Daily mean temperature increases by about 1.24 °C for every 1 °C increase in dew point (p \< 0.001), while wind speed has no statistically significant effect on temperature (p = 0.26). The model explains about 83% of the variation in daily temperature (R² ≈ 0.83), indicating an excellent overall fit driven primarily by humidity.**
+
+```{r}
+# Residuals vs fitted values to assess linearity and homoscedasticity
+plot(
+  model1$fitted.values,
+  resid(model1),
+  xlab = "Fitted Values",
+  ylab = "Residuals",
+  main = "Residual Plot: Temperature ~ Dew Point + Wind Speed"
+)
+abline(h = 0, lty = 2)
+
+```
+
+**Model 2:Predict daily mean temperature WIth wind speed and season.**
+
+```{r}
+# Model 2: Predict daily mean temperature WIth wind speed and season.
+
+model2 <- lm(mean_temp ~ mean_ws + season, data = weather_daily)
+
+summary(model2)
+
+
+```
+
+**This model predicts daily mean temperature using wind speed and season, excluding dew point. Season is the strongest predictor of temperature: compared to spring, summer days are on average 7.7 °C warmer, while winter days are 6.9 °C colder, with both effects highly statistically significant (*p* \< 0.001). Mean wind speed also has a statistically significant but relatively small positive effect, with a 0.45 °C increase in temperature for each 1 m/s increase in wind speed (*p* = 0.003).**
+
+**Overall, the model explains approximately 76% of the variability in daily mean temperature (*R²* = 0.763), indicating that seasonal patterns account for most temperature variation even when humidity information is excluded.**
+
+```{r}
+# Residuals vs fitted values for second model
+plot(
+  model2$fitted.values,
+  resid(model2),
+  xlab = "Fitted Values",
+  ylab = "Residuals",
+  main = "Residual Plot: Temperature ~ Dew Point"
+)
+abline(h = 0, lty = 2)
+
+```
+
+**Findings:**
+
+This exploratory data analysis reveals several consistent and meaningful patterns in weather and climate data:
+
+1)Temperature decreases steadily with height, as shown by the vertical sounding profile, reflecting a typical atmospheric lapse rate in the lower troposphere.
+
+2)Surface temperature is strongly and positively related to dew point, indicating that warmer days tend to be more humid. This relationship is consistent across seasons but differs in magnitude.
+
+3)Seasonality dominates temperature behavior:
+
+4\) Spring shows the largest temperature variability, spanning roughly from 0 °C to above 20 °C.
+
+5)Summer temperatures are higher overall but more tightly clustered, indicating more stable conditions.
+
+6)Winter temperatures remain lower, with reduced upper extremes.
+
+7\) Dew point variability is also greatest in spring, ranging from below freezing to around 19 °C. Summer dew points are more constrained, while winter values remain mostly below 14 °C.
+
+8\) Wind speed exhibits similar variability across seasons, with spring and summer showing comparable ranges and winter displaying slightly greater spread. This suggests wind variability is less season-dependent than temperature or humidity.
+
+9\) Atmospheric CO₂ concentrations are right-skewed, with a long tail toward higher values, reflecting long-term increases over time.
+
+10\) Short-term daily temperature variability in 2025 is weakly related to monthly CO₂ levels, indicating that seasonal cycles and local weather patterns dominate short-term temperature changes rather than atmospheric CO₂ alone.
+
+I asked how temperature changes with height, how surface temperature relates to dew point and wind speed, how weather varies by season, and how local daily temperatures compare to monthly atmospheric CO₂ levels.
+
+**What I learned:**
+
+Temperature decreases with height in the atmosphere, confirming a typical lapse rate. At the surface, temperature is strongly related to dew point, with warmer days generally being more humid. Seasonal differences dominate weather variability: spring shows the greatest variability in temperature and dew point, summer conditions are warmer but more stable, and winter is colder with slightly more variable winds. Short-term daily temperature changes are much more influenced by season than by monthly CO₂ concentrations.
+
+**What remains / next questions:**
+
+After this analysis, questions remain about long-term trends and spatial differences. Next, I would ask how these patterns change across multiple years and across different stations. To answer this, I would need multi-year daily weather data, additional stations with consistent coverage, and longer local climate records (including precipitation).
